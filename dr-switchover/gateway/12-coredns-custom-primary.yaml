@@ -1,0 +1,34 @@
+# Apply on: PRIMARY cluster (us-west-2), namespace kube-system.
+#
+# The Gateway (in Primary) must resolve DR Kafka's ADVERTISED per-broker hostnames so that,
+# after a failover flip (route primary -> dr), it can reach DR's brokers cross-region over
+# their external SASL_SSL NLBs.
+#
+# This is a ONE-TIME, PERMANENT addition. Once these rewrites exist, failover is just:
+#   1) promote DR mirror topics, 2) flip the Gateway route, 3) restart the Gateway pods.
+# No CoreDNS change is needed at failover time (switchover/failover.sh does NOT touch CoreDNS).
+# The rewrites sit idle while the route is on "primary" — harmless.
+#
+# NOTE: EKS CoreDNS does NOT auto-load a "coredns-custom" ConfigMap (that's an AKS feature).
+# On EKS we edit the main `coredns` ConfigMap's Corefile and add `rewrite` rules mapping each
+# DR advertised hostname -> its stable DR NLB AWS hostname. Using the NLB hostname (not IPs)
+# survives NLB IP rotation.
+#
+# Regenerate the rewrite targets (DR NLB hostnames) with:
+#   kubectl --context dr -n confluent get svc kafka-bootstrap-lb kafka-0-lb kafka-1-lb kafka-2-lb \
+#     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.loadBalancer.ingress[0].hostname}{"\n"}{end}'
+#
+# Apply by editing the coredns ConfigMap (NOT kubectl apply of this file directly):
+#   kubectl --context primary -n kube-system get cm coredns -o jsonpath='{.data.Corefile}' > Corefile
+#   # insert the 4 DR rewrite lines below into the .:53 block (before `kubernetes`)
+#   kubectl --context primary -n kube-system create cm coredns --from-file=Corefile --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl --context primary -n kube-system rollout restart deploy/coredns
+#
+# DR rewrite lines to add inside the .:53 { } block (b0->kafka-0-lb, b1->kafka-1-lb, b2->kafka-2-lb):
+#   rewrite name exact kafka.drkafka.confluent.demo accc8a81f5c9441c2b03834bad3fbec6-bb7dda54e813cf5b.elb.us-east-1.amazonaws.com
+#   rewrite name exact b0.drkafka.confluent.demo    aff768fb6feee4ec3a3a1f70b0206f85-2edee747db0f6f82.elb.us-east-1.amazonaws.com
+#   rewrite name exact b1.drkafka.confluent.demo    a67470895a71d4e48bc7efd0c3ade029-c93cc513e2ea5d08.elb.us-east-1.amazonaws.com
+#   rewrite name exact b2.drkafka.confluent.demo    a3b98b4b9e00d40ee82ad4a3c397a21c-c8debac9e2dcd31e.elb.us-east-1.amazonaws.com
+#
+# (The primary Corefile also carries the client-facing gateway rewrites gw./broker-N.gw.demo.example.com;
+#  those are separate and added in Step 3.)

@@ -1,0 +1,55 @@
+# Apply on: DR cluster (us-east-1), namespace kube-system.
+#
+# DR (destination) must resolve Primary Kafka's advertised per-broker hostnames so Cluster
+# Linking can fetch from each source broker over the cross-region SASL_SSL NLBs.
+#
+# NOTE: EKS CoreDNS does NOT auto-load a "coredns-custom" ConfigMap (that's an AKS feature).
+# On EKS we edit the main `coredns` ConfigMap's Corefile and add `rewrite` rules that map each
+# Primary advertised hostname -> its stable Primary NLB AWS hostname (resolved via upstream DNS).
+# Using the NLB hostname (not IPs) survives NLB IP rotation.
+#
+# The rewrite targets below are Primary's kafka NLB hostnames; regenerate them with:
+#   kubectl --context primary -n confluent get svc kafka-bootstrap-lb kafka-0-lb kafka-1-lb kafka-2-lb \
+#     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.loadBalancer.ingress[0].hostname}{"\n"}{end}'
+#
+# Apply by editing the coredns ConfigMap (NOT kubectl apply of this file directly):
+#   kubectl --context dr -n kube-system get cm coredns -o jsonpath='{.data.Corefile}' > Corefile
+#   # insert the 4 rewrite lines below into the .:53 block (before `forward`)
+#   kubectl --context dr -n kube-system create cm coredns --from-file=Corefile --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl --context dr -n kube-system rollout restart deploy/coredns
+#
+# Rewrite lines to add inside the .:53 { } block:
+#   rewrite name exact kafka.pkafka.confluent.demo aeba502f839514c09990661e90a12a10-b6c5a6d41f2d18ac.elb.us-west-2.amazonaws.com
+#   rewrite name exact b0.pkafka.confluent.demo    a75578bf4f8ad44fc8bf91d264465fc6-5031385862c66761.elb.us-west-2.amazonaws.com
+#   rewrite name exact b1.pkafka.confluent.demo    ae0af28d251ca4620a9e7ff39b9b6e95-8dcfc8a42254faa8.elb.us-west-2.amazonaws.com
+#   rewrite name exact b2.pkafka.confluent.demo    a96486c1371e747e6a0bc1fd93776412-e97e7f909166b34d.elb.us-west-2.amazonaws.com
+#
+# Reference copy of the full DR Corefile currently deployed:
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns
+  namespace: kube-system
+data:
+  Corefile: |
+    .:53 {
+        errors
+        health {
+            lameduck 5s
+          }
+        ready
+        rewrite name exact kafka.pkafka.confluent.demo aeba502f839514c09990661e90a12a10-b6c5a6d41f2d18ac.elb.us-west-2.amazonaws.com
+        rewrite name exact b0.pkafka.confluent.demo a75578bf4f8ad44fc8bf91d264465fc6-5031385862c66761.elb.us-west-2.amazonaws.com
+        rewrite name exact b1.pkafka.confluent.demo ae0af28d251ca4620a9e7ff39b9b6e95-8dcfc8a42254faa8.elb.us-west-2.amazonaws.com
+        rewrite name exact b2.pkafka.confluent.demo a96486c1371e747e6a0bc1fd93776412-e97e7f909166b34d.elb.us-west-2.amazonaws.com
+        kubernetes cluster.local in-addr.arpa ip6.arpa {
+          pods insecure
+          fallthrough in-addr.arpa ip6.arpa
+        }
+        prometheus :9153
+        forward . /etc/resolv.conf
+        cache 30
+        loop
+        reload
+        loadbalance
+    }

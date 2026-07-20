@@ -1,0 +1,43 @@
+apiVersion: platform.confluent.io/v1beta1
+kind: ControlCenter
+metadata:
+  name: controlcenter
+  namespace: confluent
+spec:
+  replicas: 1
+  dataVolumeCapacity: 10Gi
+  storageClass:
+    name: gp3
+  image:
+    application: confluentinc/cp-enterprise-control-center-next-gen:2.5.0
+    init: confluentinc/confluent-init-container:3.2.0
+  externalAccess:
+    type: loadBalancer
+    loadBalancer:
+      domain: demo.example.com
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+        service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+        service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+  dependencies:
+    kafka:
+      bootstrapEndpoint: kafka.confluent.svc.cluster.local:9071
+    prometheusClient:
+      url: http://controlcenter.confluent.svc.cluster.local:9090
+    alertManagerClient:
+      url: http://controlcenter.confluent.svc.cluster.local:9093
+  services:
+    prometheus:
+      image: confluentinc/cp-enterprise-prometheus:2.5.0
+      pvc:
+        dataVolumeCapacity: 10Gi
+        storageClass:
+          name: gp3
+    alertmanager:
+      image: confluentinc/cp-enterprise-alertmanager:2.5.0
+  configOverrides:
+    server:
+      - confluent.controlcenter.command.topic.replication=3
+      - confluent.controlcenter.internal.topics.replication=3
+      - confluent.monitoring.interceptor.topic.replication=3
+      - confluent.metrics.topic.replication=3

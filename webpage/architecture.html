@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CPC Gateway — DR Switchover on AWS EKS · Interactive Architecture</title>
+<style>
+  :root{
+    --bg:#0a0e17; --bg2:#0f1626; --panel:#131c2e; --line:#243049;
+    --txt:#dce6f5; --muted:#8a9bb8; --accent:#22d3ee; --primary:#3b82f6;
+    --dr:#a855f7; --green:#34d399; --amber:#fbbf24; --red:#f87171;
+    --shadow:0 10px 40px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;scroll-behavior:smooth}
+  body{
+    background:radial-gradient(1200px 700px at 70% -10%, #15233f 0%, var(--bg) 55%) fixed;
+    color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55;-webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent)}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 20px}
+  header.top{padding:30px 28px 18px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(34,211,238,.06), transparent);}
+  header.top h1{margin:0;font-size:26px;font-weight:800;letter-spacing:.2px;
+    background:linear-gradient(90deg,#22d3ee,#3b82f6 40%,#a855f7);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    background-size:200% auto; animation:shine 6s linear infinite;}
+  @keyframes shine{to{background-position:200% center}}
+  header.top p{margin:8px 0 0;color:var(--muted);max-width:940px;font-size:14.5px}
+
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:18px 0 6px}
+  .seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{background:transparent;border:0;color:var(--muted);padding:9px 16px;font-size:13.5px;font-weight:600;cursor:pointer;transition:.2s}
+  .seg button.active{color:#fff}
+  .seg button.normal.active{background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
+  .seg button.failover.active{background:linear-gradient(135deg,#7e22ce,#a855f7)}
+  .btn{background:var(--panel);border:1px solid var(--line);color:var(--txt);padding:9px 14px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;transition:.2s;display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .hint{color:var(--muted);font-size:12.5px;margin-left:6px}
+  .badge{font-size:11px;padding:3px 9px;border-radius:999px;font-weight:700;letter-spacing:.3px}
+  .badge.live{background:rgba(52,211,153,.15);color:var(--green);border:1px solid rgba(52,211,153,.35)}
+  .badge.fail{background:rgba(168,85,247,.15);color:#d8b4fe;border:1px solid rgba(168,85,247,.4)}
+
+  .canvas-card{background:linear-gradient(180deg,var(--bg2),#0b1220);border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:var(--shadow);position:relative;overflow:hidden;margin-top:12px}
+  svg.diagram{width:100%;height:auto;display:block}
+
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin:14px 2px 0;font-size:12.5px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .dot{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .ln{width:22px;height:0;border-top:3px solid;display:inline-block}
+
+  section.block{margin:46px 0}
+  section.block h2.title{font-size:22px;margin:0 0 6px}
+  section.block p.lead{color:var(--muted);margin:0 0 22px;max-width:900px}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;transition:.18s;position:relative;overflow:hidden}
+  .card:hover{transform:translateY(-4px);border-color:var(--accent);box-shadow:0 14px 30px rgba(34,211,238,.12)}
+  .card .ic{font-size:26px;margin-bottom:8px}
+  .card h3{margin:0 0 6px;font-size:15.5px}
+  .card p{margin:0;font-size:12.8px;color:var(--muted)}
+  .card .tag{position:absolute;top:14px;right:14px;font-size:10px;font-weight:700;color:var(--muted);transition:.2s}
+  .card:hover .tag{color:var(--accent);transform:translateX(3px)}
+
+  .flowsteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 14px;position:relative}
+  .step .n{position:absolute;top:-10px;left:14px;background:var(--accent);color:#062029;font-weight:800;font-size:12px;border-radius:50%;width:24px;height:24px;display:grid;place-items:center}
+  .step h4{margin:8px 0 4px;font-size:13.5px}
+  .step p{margin:0;font-size:11.8px;color:var(--muted)}
+
+  .deploy{position:relative;margin-top:10px;padding-left:8px}
+  .dline{position:absolute;left:30px;top:18px;bottom:18px;width:3px;background:var(--line);border-radius:3px;overflow:hidden}
+  .dline .fill{position:absolute;left:0;top:0;width:100%;height:0;background:linear-gradient(180deg,#22d3ee,#3b82f6,#a855f7);transition:height .6s ease}
+  .dstep{position:relative;display:flex;gap:18px;padding:12px 0;align-items:flex-start}
+  .dstep .num{flex:0 0 46px;width:46px;height:46px;border-radius:50%;background:var(--panel);border:2px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:16px;color:var(--muted);z-index:2;transition:.35s}
+  .dstep.on .num{border-color:var(--accent);color:#fff;background:linear-gradient(135deg,#0e2433,#15324a);box-shadow:0 0 0 6px rgba(34,211,238,.12)}
+  .dstep .dbody{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;flex:1;transition:.35s}
+  .dstep.on .dbody{border-color:var(--accent);transform:translateX(4px)}
+  .dstep h4{margin:0 0 4px;font-size:15px}
+  .dstep p{margin:0 0 8px;font-size:13px;color:var(--muted)}
+  .dstep .cmd{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#070c16;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:#9fe7ff;display:block;white-space:pre-wrap;overflow:auto}
+  .dstep .time{font-size:11px;color:#6b7a94;margin-top:6px;display:inline-block}
+
+  .reveal{opacity:0;transform:translateY(22px);transition:opacity .6s ease, transform .6s ease}
+  .reveal.in{opacity:1;transform:none}
+  .reveal.d1{transition-delay:.05s}.reveal.d2{transition-delay:.12s}.reveal.d3{transition-delay:.19s}
+  .reveal.d4{transition-delay:.26s}.reveal.d5{transition-delay:.33s}.reveal.d6{transition-delay:.4s}
+
+  .journey-card{background:linear-gradient(180deg,var(--bg2),#0b1220);border:1px solid var(--line);border-radius:16px;padding:16px 16px 10px;box-shadow:var(--shadow);margin-top:6px}
+  .jctrl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+  .jbtn{background:var(--panel);border:1px solid var(--line);color:var(--txt);padding:8px 14px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;transition:.18s}
+  .jbtn:hover{border-color:var(--accent);color:#fff}
+  .jbtn.primary{background:linear-gradient(135deg,#0e7490,#22d3ee);color:#04181f;border-color:transparent}
+  .jstepcount{font-size:12.5px;color:var(--muted);margin-left:auto;font-weight:700}
+  svg.journey{width:100%;height:auto;display:block;margin:2px 0}
+  .jstop .jbox{transition:.3s}
+  .jstop .halo{opacity:0;transition:opacity .3s}
+  .jstop.active .halo{opacity:1}
+  .jstop.active .jbox{filter:brightness(1.3)}
+  .jlbl{fill:#eaf2ff;font-size:12px;font-weight:700;pointer-events:none}
+  .jsub{fill:#9fb2d0;font-size:9.5px;pointer-events:none}
+  #env{transition:transform .8s cubic-bezier(.45,.5,.2,1)}
+  .fx{opacity:0;transition:opacity .45s}
+  .fx.on{opacity:1}
+  .jprog{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:8px 2px 8px}
+  .jprog .b{height:100%;width:0;background:linear-gradient(90deg,#22d3ee,#3b82f6,#a855f7);transition:width .6s}
+  .jcap{background:#0c1322;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 2px 4px;min-height:92px}
+  .jcap .ct{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--accent);font-weight:800}
+  .jcap h4{margin:4px 0 6px;font-size:18px}
+  .jcap p{margin:0;font-size:14px;color:#dce6f5}
+  .jcap .chips{margin-top:9px;display:flex;gap:7px;flex-wrap:wrap}
+  .jcap .chip{font-size:11.5px;font-weight:700;color:#bcd2f0;background:#10203c;border:1px solid var(--line);padding:4px 10px;border-radius:999px}
+
+  footer{border-top:1px solid var(--line);padding:24px 0 50px;color:var(--muted);font-size:12.5px}
+
+  .node{cursor:pointer}
+  .node .box{transition:.2s;stroke-width:1.5}
+  .node:hover .box{filter:brightness(1.3)}
+  .node.sel .box{stroke:#fff !important;stroke-width:2.5}
+  .node .lbl{fill:#eaf2ff;font-size:13px;font-weight:700;pointer-events:none}
+  .node .sub{fill:#9fb2d0;font-size:10.5px;pointer-events:none}
+  .region-lbl{fill:#9fb2d0;font-size:12px;font-weight:700;letter-spacing:.5px}
+  .region-tag{font-size:9.5px;letter-spacing:1px}
+  .flowlbl{fill:#7f93b3;font-size:10px;font-weight:600}
+  .topicchip{font-size:10px;font-weight:700}
+  .route-dim{opacity:.16;transition:opacity .4s}
+  .route-on{opacity:1;transition:opacity .4s}
+  @keyframes gwpulse{0%,100%{stroke-opacity:.55}50%{stroke-opacity:1}}
+  #gwHalo{animation:gwpulse 2.2s ease-in-out infinite}
+
+  .modal-bg{position:fixed;inset:0;background:rgba(4,8,15,.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50;opacity:0;pointer-events:none;transition:opacity .22s}
+  .modal-bg.show{opacity:1;pointer-events:auto}
+  .modal{background:linear-gradient(180deg,#15203a,#101829);border:1px solid var(--line);border-radius:18px;max-width:560px;width:100%;max-height:84vh;overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.6);transform:translateY(16px) scale(.97);transition:transform .24s;padding:26px 28px}
+  .modal-bg.show .modal{transform:none}
+  .modal .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--accent);font-weight:700}
+  .modal h2{margin:6px 0 4px;font-size:22px}
+  .modal .sub{color:var(--muted);font-size:13.5px;margin-bottom:16px}
+  .modal .whatwhy{display:grid;gap:12px;margin:0 0 14px}
+  .modal .ww{background:#0c1322;border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+  .modal .ww .h{font-size:11px;text-transform:uppercase;letter-spacing:1px;font-weight:700;margin-bottom:5px}
+  .modal .ww.what .h{color:#7dd3fc}
+  .modal .ww.why .h{color:#fbbf24}
+  .modal .ww p{margin:0;font-size:14px;color:#dce6f5}
+  .modal h3{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:16px 0 6px}
+  .modal ul{margin:0 0 8px;padding-left:18px}
+  .modal li{font-size:13px;margin:4px 0;color:#c6d3e8}
+  .modal code{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0b1322;border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:#9fe7ff;font-size:12px}
+  .modal pre{font-family:ui-monospace,Menlo,Consolas,monospace;background:#070c16;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-size:11.5px;color:#cbd5e1;margin:8px 0}
+  .modal pre .c{color:#6b7a94}.modal pre .k{color:#7dd3fc}.modal pre .s{color:#86efac}
+  .pill{display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;margin:6px 6px 0 0;border:1px solid var(--line);background:#0d1626;color:#cbd5e1}
+  .modal .x{position:sticky;top:0;float:right;background:#0c1322;border:1px solid var(--line);color:var(--muted);width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:16px;line-height:1;display:grid;place-items:center;margin:-6px -6px 0 0}
+  .modal .x:hover{color:#fff;border-color:var(--accent)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>CPC Gateway — DR Switchover on AWS EKS</h1>
+    <p><b>What is the CPC Gateway?</b> It is a smart proxy that speaks the Kafka protocol and sits in front of your Kafka clusters. Your apps connect to <i>one</i> address on the Gateway — <span class="mono">gw.demo.example.com:9092</span> — and never talk to a broker directly. Behind that single address the Gateway decides which real cluster to forward to, terminates and re-establishes TLS, and passes your login through untouched. Because the address never changes, you can move all traffic from the <b>Primary</b> cluster (us-west-2) to the <b>DR</b> cluster (us-east-1) — a disaster-recovery switchover — just by flipping the Gateway's route. The apps never notice.</p>
+    <p style="margin-top:10px">This project runs two self-managed Confluent Platform clusters on Amazon EKS. Everything is automated by <span class="mono">./deploy.sh</span>; the live switchover is run by hand with <span class="mono">./demo.sh</span>. <b>Click any box or card</b> below for a short "what it is / why we need it" popup.</p>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="controls">
+    <div class="seg" role="tablist">
+      <button id="modeNormal" class="normal active">Normal operation</button>
+      <button id="modeFailover" class="failover">After switchover (DR)</button>
+    </div>
+    <button id="playBtn" class="btn">⏸ Pause traffic</button>
+    <span id="modeBadge" class="badge live">● Gateway → PRIMARY (us-west-2)</span>
+    <span class="hint">Switch modes to watch the route reflow to DR.</span>
+  </div>
+
+  <div class="canvas-card reveal">
+    <!-- ============ DIAGRAM ============ -->
+    <svg class="diagram" viewBox="0 0 1200 720" xmlns="http://www.w3.org/2000/svg" id="svg">
+      <defs>
+        <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L7,3 L0,6 Z" fill="#5b6e92"/></marker>
+        <marker id="arrowG" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L7,3 L0,6 Z" fill="#34d399"/></marker>
+        <linearGradient id="gEks" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#13243f"/><stop offset="1" stop-color="#0c1830"/></linearGradient>
+        <linearGradient id="gPrimary" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16243f"/><stop offset="1" stop-color="#101b30"/></linearGradient>
+        <linearGradient id="gDr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22193a"/><stop offset="1" stop-color="#160f29"/></linearGradient>
+      </defs>
+
+      <!-- Region containers -->
+      <rect x="30" y="70" width="560" height="620" rx="16" fill="url(#gEks)" stroke="#ff9900" stroke-opacity=".5" stroke-dasharray="4 4"/>
+      <text x="50" y="98" class="region-lbl">▲ AWS · us-west-2 · EKS "cp-primary"</text>
+      <text x="50" y="114" class="region-tag" fill="#e0994d">The CPC Gateway + test client live here</text>
+
+      <rect x="630" y="70" width="540" height="280" rx="16" fill="url(#gPrimary)" stroke="#3b82f6" stroke-opacity=".5" stroke-dasharray="4 4"/>
+      <text x="650" y="98" class="region-lbl">■ PRIMARY Kafka (in-cluster, us-west-2)</text>
+      <text x="650" y="114" class="region-tag" fill="#6f9bf0">Confluent Platform — Kafka x3 · KRaft · C3</text>
+
+      <rect x="630" y="410" width="540" height="280" rx="16" fill="url(#gDr)" stroke="#a855f7" stroke-opacity=".5" stroke-dasharray="4 4"/>
+      <text x="650" y="438" class="region-lbl">◆ AWS · us-east-1 · EKS "cp-dr"</text>
+      <text x="650" y="454" class="region-tag" fill="#c08bf3">Confluent Platform — Kafka x3 · KRaft · C3</text>
+
+      <!-- connectors -->
+      <path id="p_dns" d="M155,250 L170,300" stroke="#5b6e92" stroke-width="2" fill="none" stroke-dasharray="3 4" marker-end="url(#arrow)"/>
+      <text x="178" y="284" class="flowlbl">resolve</text>
+      <path d="M230,210 L300,196" stroke="#5b6e92" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+      <path d="M375,232 L375,298" stroke="#5b6e92" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+      <path id="route_primary" class="route-on" d="M452,326 C560,300 560,205 630,195" stroke="#3b82f6" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+      <path id="route_dr" class="route-dim" d="M452,368 C560,430 560,525 630,525" stroke="#a855f7" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+      <path id="link_cl" d="M960,310 L960,410" stroke="#34d399" stroke-width="3" fill="none" marker-end="url(#arrowG)" stroke-dasharray="6 5"/>
+      <text x="512" y="250" class="flowlbl" fill="#6f9bf0">PLAINTEXT :9071</text>
+      <text x="512" y="470" class="flowlbl" fill="#c08bf3">SASL_SSL :9092</text>
+
+      <!-- packets -->
+      <g id="packets">
+        <circle r="5" fill="#22d3ee" class="pkt"><animateMotion dur="2.4s" repeatCount="indefinite" path="M205,210 L300,196"/></circle>
+        <circle r="5" fill="#22d3ee" class="pkt"><animateMotion dur="2.4s" repeatCount="indefinite" begin="0.3s" path="M375,232 L375,298"/></circle>
+        <circle r="5.5" fill="#60a5fa" class="pkt pkt-primary"><animateMotion dur="2.6s" repeatCount="indefinite" begin="0.6s" path="M452,326 C560,300 560,205 630,195"/></circle>
+        <circle r="5.5" fill="#60a5fa" class="pkt pkt-primary"><animateMotion dur="2.6s" repeatCount="indefinite" begin="1.9s" path="M452,326 C560,300 560,205 630,195"/></circle>
+        <circle r="5.5" fill="#c084fc" class="pkt pkt-dr"><animateMotion dur="2.6s" repeatCount="indefinite" begin="0.6s" path="M452,368 C560,430 560,525 630,525"/></circle>
+        <circle r="5.5" fill="#c084fc" class="pkt pkt-dr"><animateMotion dur="2.6s" repeatCount="indefinite" begin="1.9s" path="M452,368 C560,430 560,525 630,525"/></circle>
+        <circle r="4.5" fill="#34d399" class="pkt pkt-link"><animateMotion dur="2s" repeatCount="indefinite" path="M960,310 L960,410"/></circle>
+        <circle r="4.5" fill="#34d399" class="pkt pkt-link"><animateMotion dur="2s" repeatCount="indefinite" begin="1s" path="M960,310 L960,410"/></circle>
+      </g>
+
+      <!-- NODES (left region) -->
+      <g class="node" data-key="client">
+        <rect class="box" x="80" y="160" width="150" height="68" rx="11" fill="#10203c" stroke="#22d3ee"/>
+        <text x="155" y="190" text-anchor="middle" class="lbl">kafka-tools</text>
+        <text x="155" y="208" text-anchor="middle" class="sub">in-cluster Kafka client</text>
+      </g>
+      <g class="node" data-key="dns">
+        <rect class="box" x="95" y="300" width="150" height="56" rx="11" fill="#101a30" stroke="#5b86d6"/>
+        <text x="170" y="323" text-anchor="middle" class="lbl">CoreDNS</text>
+        <text x="170" y="341" text-anchor="middle" class="sub">gw.demo… → NLB</text>
+      </g>
+      <g class="node" data-key="loadbalancer">
+        <rect class="box" x="300" y="160" width="150" height="68" rx="11" fill="#10203c" stroke="#ff9900"/>
+        <text x="375" y="190" text-anchor="middle" class="lbl">Gateway NLB</text>
+        <text x="375" y="208" text-anchor="middle" class="sub">AWS NLB · :9092</text>
+      </g>
+      <g class="node" data-key="gateway">
+        <rect id="gwHalo" x="294" y="294" width="162" height="96" rx="13" fill="none" stroke="#22d3ee" stroke-opacity=".55"/>
+        <rect class="box" x="300" y="300" width="150" height="84" rx="11" fill="#13284a" stroke="#22d3ee"/>
+        <text x="375" y="329" text-anchor="middle" class="lbl">CPC Gateway ×3</text>
+        <text x="375" y="347" text-anchor="middle" class="sub">one door, two clusters</text>
+        <text x="375" y="369" text-anchor="middle" class="sub" id="gwRouteLbl" fill="#7dd3fc">route → primary</text>
+      </g>
+      <g class="node" data-key="operator">
+        <rect class="box" x="300" y="412" width="150" height="52" rx="11" fill="#101a30" stroke="#4b5b80"/>
+        <text x="375" y="434" text-anchor="middle" class="lbl">CFK Operator</text>
+        <text x="375" y="451" text-anchor="middle" class="sub">builds Kafka + Gateway</text>
+      </g>
+      <g class="node" data-key="certmanager">
+        <rect class="box" x="300" y="484" width="150" height="52" rx="11" fill="#1c1733" stroke="#34d399"/>
+        <text x="375" y="506" text-anchor="middle" class="lbl">cert-manager</text>
+        <text x="375" y="523" text-anchor="middle" class="sub">issues gateway-tls</text>
+      </g>
+      <g class="node" data-key="secrets">
+        <rect class="box" x="95" y="412" width="150" height="124" rx="11" fill="#1c1733" stroke="#fbbf24"/>
+        <text x="170" y="436" text-anchor="middle" class="lbl">🔐 Secrets</text>
+        <text x="170" y="456" text-anchor="middle" class="sub">gateway-tls</text>
+        <text x="170" y="472" text-anchor="middle" class="sub">gateway-truststore</text>
+        <text x="170" y="488" text-anchor="middle" class="sub">dr-kafka-ca</text>
+        <text x="170" y="504" text-anchor="middle" class="sub">client-primary</text>
+        <text x="170" y="520" text-anchor="middle" class="sub">client-dr</text>
+      </g>
+      <path d="M245,455 L300,455" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="3 3" fill="none" opacity=".7" marker-end="url(#arrow)"/>
+      <path d="M300,505 L248,500" stroke="#34d399" stroke-width="1.6" stroke-dasharray="3 3" fill="none" opacity=".7" marker-end="url(#arrow)"/>
+      <path d="M170,412 L170,384 L300,360" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="3 3" fill="none" opacity=".5"/>
+
+      <!-- Primary Kafka -->
+      <g class="node" data-key="primary">
+        <rect class="box" x="745" y="150" width="380" height="150" rx="13" fill="#13243f" stroke="#3b82f6"/>
+        <text x="765" y="180" class="lbl">Primary Kafka Cluster</text>
+        <text x="765" y="198" class="sub">Kafka ×3 · KRaft · reached over PLAINTEXT :9071</text>
+        <rect x="765" y="214" width="160" height="38" rx="8" fill="#0d1830" stroke="#274063"/>
+        <text x="775" y="231" class="topicchip" fill="#9fe7ff">test_topic</text>
+        <text x="775" y="245" class="sub">writable (source)</text>
+        <rect x="940" y="214" width="170" height="38" rx="8" fill="#0d1830" stroke="#274063"/>
+        <text x="950" y="231" class="topicchip" fill="#86efac">Control Center</text>
+        <text x="950" y="245" class="sub">C3 UI · :9021</text>
+      </g>
+
+      <!-- DR Kafka -->
+      <g class="node" data-key="dr">
+        <rect class="box" x="745" y="490" width="380" height="150" rx="13" fill="#22193a" stroke="#a855f7"/>
+        <text x="765" y="520" class="lbl">DR Kafka Cluster</text>
+        <text x="765" y="538" class="sub">Kafka ×3 · KRaft · external SASL_SSL NLB :9092</text>
+        <rect x="765" y="554" width="160" height="38" rx="8" fill="#190f2b" stroke="#46306b"/>
+        <text x="775" y="571" class="topicchip" fill="#fbbf24" id="mirrorChip">test_topic</text>
+        <text x="775" y="585" class="sub" id="mirrorState">read-only mirror</text>
+        <rect x="940" y="554" width="170" height="38" rx="8" fill="#190f2b" stroke="#46306b"/>
+        <text x="950" y="571" class="topicchip" fill="#d8b4fe">Control Center</text>
+        <text x="950" y="585" class="sub">C3 UI · :9021</text>
+      </g>
+
+      <g class="node" data-key="clusterlink">
+        <rect class="box" x="880" y="340" width="160" height="40" rx="9" fill="#0e2a22" stroke="#34d399"/>
+        <text x="960" y="360" text-anchor="middle" class="lbl" style="font-size:11.5px">⇄ Cluster Link</text>
+        <text x="960" y="374" text-anchor="middle" class="sub">mirrors Primary → DR</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend">
+    <span><i class="ln" style="border-color:#3b82f6"></i> Active route → Primary (PLAINTEXT)</span>
+    <span><i class="ln" style="border-color:#a855f7"></i> Route → DR (SASL_SSL, after switchover)</span>
+    <span><i class="ln" style="border-color:#34d399;border-style:dashed"></i> Cluster-link replication</span>
+    <span><i class="dot" style="background:#fbbf24"></i> Certificates / secrets</span>
+    <span><i class="dot" style="background:#22d3ee"></i> Live data packet</span>
+  </div>
+
+  <!-- ============ MESSAGE JOURNEY (animated) ============ -->
+  <section class="block" id="journey">
+    <h2 class="title reveal">How one message travels (normal operation)</h2>
+    <p class="lead reveal">Follow a single record — <code>from-client</code> — from the client pod all the way into Kafka and back. Press <b>Play</b>, or step through with Back / Next.</p>
+    <div class="journey-card reveal">
+      <div class="jctrl">
+        <button class="jbtn primary" id="jPlay">▶ Play</button>
+        <button class="jbtn" id="jPrev">‹ Back</button>
+        <button class="jbtn" id="jNext">Next ›</button>
+        <button class="jbtn" id="jReplay">↻ Restart</button>
+        <span class="jstepcount" id="jCount">1 / 9</span>
+      </div>
+
+      <svg class="journey" viewBox="0 0 1100 300" id="jsvg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="jarr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L7,3 L0,6 Z" fill="#5b6e92"/></marker>
+          <marker id="jarrG" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L7,3 L0,6 Z" fill="#34d399"/></marker>
+        </defs>
+
+        <path d="M150,150 L188,150" stroke="#3a4a68" stroke-width="2" fill="none" marker-end="url(#jarr)"/>
+        <path d="M310,150 L358,150" stroke="#3a4a68" stroke-width="2" fill="none" marker-end="url(#jarr)"/>
+        <path d="M480,150 L538,150" stroke="#3a4a68" stroke-width="2" fill="none" marker-end="url(#jarr)"/>
+        <path d="M670,150 C712,150 730,119 758,119" stroke="#3a4a68" stroke-width="2" fill="none" marker-end="url(#jarr)"/>
+        <path d="M830,150 L830,228" stroke="#34d399" stroke-width="2.2" fill="none" stroke-dasharray="6 5" marker-end="url(#jarrG)"/>
+        <text x="842" y="196" fill="#34d399" font-size="10" font-weight="700">cluster link</text>
+
+        <g class="jstop" id="js_app">
+          <rect class="halo" x="26" y="116" width="128" height="68" rx="14" fill="none" stroke="#22d3ee" stroke-width="2"/>
+          <rect class="jbox" x="30" y="120" width="120" height="60" rx="11" fill="#10203c" stroke="#22d3ee"/>
+          <text x="90" y="146" text-anchor="middle" class="jlbl">kafka-tools</text>
+          <text x="90" y="164" text-anchor="middle" class="jsub">producer</text>
+        </g>
+        <g class="jstop" id="js_dns">
+          <rect class="halo" x="186" y="116" width="128" height="68" rx="14" fill="none" stroke="#5b86d6" stroke-width="2"/>
+          <rect class="jbox" x="190" y="120" width="120" height="60" rx="11" fill="#101a30" stroke="#5b86d6"/>
+          <text x="250" y="146" text-anchor="middle" class="jlbl">CoreDNS</text>
+          <text x="250" y="164" text-anchor="middle" class="jsub">name → NLB</text>
+        </g>
+        <g class="jstop" id="js_lb">
+          <rect class="halo" x="356" y="116" width="128" height="68" rx="14" fill="none" stroke="#ff9900" stroke-width="2"/>
+          <rect class="jbox" x="360" y="120" width="120" height="60" rx="11" fill="#10203c" stroke="#ff9900"/>
+          <text x="420" y="146" text-anchor="middle" class="jlbl">Gateway NLB</text>
+          <text x="420" y="164" text-anchor="middle" class="jsub">AWS NLB :9092</text>
+        </g>
+        <g class="jstop" id="js_gateway">
+          <rect class="halo" x="536" y="114" width="138" height="72" rx="15" fill="none" stroke="#22d3ee" stroke-width="2"/>
+          <rect class="jbox" x="540" y="118" width="130" height="64" rx="11" fill="#13284a" stroke="#22d3ee"/>
+          <text x="605" y="146" text-anchor="middle" class="jlbl">CPC Gateway</text>
+          <text x="605" y="164" text-anchor="middle" class="jsub">proxy + TLS</text>
+        </g>
+        <g class="jstop" id="js_primary">
+          <rect class="halo" x="756" y="84" width="148" height="70" rx="15" fill="none" stroke="#3b82f6" stroke-width="2"/>
+          <rect class="jbox" x="760" y="88" width="140" height="62" rx="11" fill="#13243f" stroke="#3b82f6"/>
+          <text x="830" y="115" text-anchor="middle" class="jlbl">Primary broker</text>
+          <text x="830" y="133" text-anchor="middle" class="jsub">test_topic</text>
+        </g>
+        <g class="jstop" id="js_dr">
+          <rect class="halo" x="756" y="226" width="148" height="70" rx="15" fill="none" stroke="#a855f7" stroke-width="2"/>
+          <rect class="jbox" x="760" y="230" width="140" height="62" rx="11" fill="#22193a" stroke="#a855f7"/>
+          <text x="830" y="257" text-anchor="middle" class="jlbl">DR broker</text>
+          <text x="830" y="275" text-anchor="middle" class="jsub">read-only mirror</text>
+        </g>
+
+        <g id="fx_ip" class="fx"><rect x="182" y="188" width="146" height="24" rx="8" fill="#0c1f1a" stroke="#34d399"/><text x="255" y="204" text-anchor="middle" fill="#86efac" font-size="10.5" font-weight="700">→ …elb.us-west-2</text></g>
+        <text id="fx_lock" class="fx" x="605" y="108" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="800">🔒 encrypted (SSL)</text>
+        <text id="fx_route" class="fx" x="605" y="200" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800">route → primary</text>
+        <text id="fx_offset" class="fx" x="990" y="116" text-anchor="middle" fill="#86efac" font-size="11" font-weight="800">✓ offset 57</text>
+        <text id="fx_drcopy" class="fx" x="990" y="258" text-anchor="middle" fill="#c084fc" font-size="11" font-weight="800">✓ copied ~1s</text>
+        <g id="fx_check" class="fx"><text x="90" y="200" text-anchor="middle" fill="#86efac" font-size="12" font-weight="800">✓ delivered</text></g>
+
+        <g id="env" transform="translate(38,133)">
+          <rect width="104" height="34" rx="9" fill="#13284a" stroke="#22d3ee" stroke-width="1.5"/>
+          <text x="52" y="22" text-anchor="middle" fill="#eaf2ff" font-size="12" font-weight="700">📦 from-client</text>
+        </g>
+      </svg>
+
+      <div class="jprog"><div class="b" id="jBar"></div></div>
+      <div class="jcap">
+        <div class="ct" id="jCt">kafka-tools</div>
+        <h4 id="jTitle">A message is created</h4>
+        <p id="jDesc">Press Play to follow the message.</p>
+        <div class="chips" id="jChips"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CONCEPT CARDS ============ -->
+  <section class="block">
+    <h2 class="title reveal">Core concepts — click for a quick popup</h2>
+    <p class="lead reveal">The parts people find confusing: the certificate bundles, what the "client" is, and why each piece is needed. Each opens a short popup — the page stays where you are.</p>
+    <div class="grid" id="cardGrid"></div>
+  </section>
+
+  <!-- ============ DEPLOYMENT STEPS ============ -->
+  <section class="block">
+    <h2 class="title reveal">How to deploy this setup</h2>
+    <p class="lead reveal">Two commands: <code>./deploy.sh clusters</code> (build the two EKS clusters), then <code>./deploy.sh</code> (everything else). Below is what those do, in order — press <b>Play</b> to walk through it.</p>
+    <div class="controls"><button id="playDeploy" class="btn">▶ Play deployment</button><span class="hint">or just scroll — each step lights up.</span></div>
+    <div class="deploy" id="deploy">
+      <div class="dline"><div class="fill" id="dfill"></div></div>
+    </div>
+  </section>
+
+  <!-- ============ SWITCHOVER ============ -->
+  <section class="block">
+    <h2 class="title reveal">The manual switchover — <span class="mono">./demo.sh</span></h2>
+    <p class="lead reveal">Toggle <b>After switchover (DR)</b> up top to watch it. The setup is automated; this four-step story is what you run live. The client's bootstrap never changes.</p>
+    <div class="flowsteps">
+      <div class="step reveal d1"><div class="n">1</div><h4>Produce → Primary</h4><p><span class="mono">./demo.sh 1</span> — a record sent to the endpoint lands on the Primary cluster.</p></div>
+      <div class="step reveal d2"><div class="n">2</div><h4>Promote the mirror</h4><p><span class="mono">./demo.sh 2</span> — DR's read-only <span class="mono">test_topic</span> becomes writable. Replication stops.</p></div>
+      <div class="step reveal d3"><div class="n">3</div><h4>Flip the route</h4><p><span class="mono">./demo.sh 3</span> — JSON-patch the Gateway route <span class="mono">primary → dr</span> and recycle pods.</p></div>
+      <div class="step reveal d4"><div class="n">4</div><h4>Produce → DR</h4><p><span class="mono">./demo.sh 4</span> — same endpoint, same client; the record now lands on DR.</p></div>
+      <div class="step reveal d5"><div class="n">5</div><h4>Client unaware</h4><p>Same <span class="mono">gw.demo.example.com:9092</span> throughout — the app never reconfigures.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    Built from this repo's <span class="mono">README.md</span>, <span class="mono">deploy.sh</span>, <span class="mono">demo.sh</span>, <span class="mono">dr-switchover/gateway/13-gateway.yaml</span>, and the manifests + Terraform. Self-contained — works offline. Endpoint <span class="mono">gw.demo.example.com:9092</span> never changes across a switchover.
+  </footer>
+</div>
+
+<!-- ============ MODAL ============ -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal" id="modal" role="dialog" aria-modal="true">
+    <button class="x" id="modalX" aria-label="Close">✕</button>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- "what it is / why we need it" content ---------- */
+const DATA = {
+  client:{icon:"🧰",eyebrow:"Kafka client",title:"kafka-tools (your apps)",sub:"The thing that sends and reads messages.",
+    what:"A long-lived pod running the standard Kafka console tools inside the Primary EKS cluster. In real life this is your microservices.",
+    why:"It's who actually uses Kafka. The key point: it talks to ONE address and never needs to know which real cluster is behind it.",
+    extra:`<h3>How it connects</h3><ul><li>Address: <code>gw.demo.example.com:9092</code> (never changes)</li><li>Trusts the Gateway via a mounted truststore (<code>gateway-truststore</code>)</li><li>Two config files: <code>client-primary</code> (SSL) and <code>client-dr</code> (SASL_SSL)</li></ul>
+    <pre><span class="c"># send a message through the Gateway</span>
+kafka-console-producer \\
+  --bootstrap-server gw.demo.example.com:9092 \\
+  --producer.config /etc/kafka/client-primary/client.properties \\
+  --topic test_topic</pre>
+    <span class="pill">dr-switchover/gateway/14-kafka-tools-pod.yaml</span>`},
+
+  dns:{icon:"🧭",eyebrow:"Name lookup",title:"CoreDNS (in-cluster)",sub:"Turns the friendly name into the NLB hostname.",
+    what:"EKS's cluster DNS, with <b>rewrite rules</b> added so <code>gw.demo.example.com</code> (and <code>broker-0/1/2.gw.demo.example.com</code>) resolve to the Gateway's AWS NLB hostname.",
+    why:"It gives clients a name that never changes, resolved entirely inside the cluster — no Route 53, no real domain needed. Swap the cluster behind the Gateway and clients keep the same name.",
+    extra:`<h3>How it's wired</h3><ul><li><code>deploy.sh</code> rewrites the main <code>coredns</code> Corefile (not <code>coredns-custom</code>, which EKS ignores)</li><li>Then <code>kubectl rollout restart deploy/coredns</code></li></ul>
+    <pre><span class="k">rewrite</span> name exact gw.demo.example.com  <span class="s">&lt;gateway-NLB-hostname&gt;</span></pre>
+    <span class="pill">kube-system · coredns ConfigMap</span>`},
+
+  loadbalancer:{icon:"⚖️",eyebrow:"Entry point",title:"Gateway NLB",sub:"The door on port 9092.",
+    what:"An internet-facing AWS Network Load Balancer that CFK creates for the Gateway, forwarding :9092 to the three Gateway pods.",
+    why:"Pods come and go; the NLB gives a stable hostname for CoreDNS to point at, and routes traffic into the cluster.",
+    extra:`<h3>Note</h3><p>This NLB (and the Kafka NLBs) are created by Kubernetes, not Terraform. <code>deploy.sh cleanup</code> drains them first so their ENIs release before Terraform destroys the VPC.</p><span class="pill">service: gateway-demo-bootstrap-lb</span>`},
+
+  gateway:{icon:"🚪",eyebrow:"The key piece",title:"CPC Gateway",sub:"One front door in front of two clusters.",
+    what:"A Kafka proxy (kroxylicious-based) running as 3 pods. Clients connect to it; it forwards them to whichever streaming domain the route currently points at.",
+    why:"It's what makes switchover invisible. To move from Primary to DR you change ONE field in the Gateway route — no client touches anything.",
+    extra:`<h3>What's inside</h3><ul><li>Two streaming domains: <code>primary</code> (PLAINTEXT, in-cluster) and <code>dr</code> (SASL_SSL, cross-region)</li><li>One route that points at one of them at a time</li><li>Shows its own cert to clients; auth is <b>passthrough</b> to the upstream</li></ul>
+    <pre><span class="k">route</span>:
+  streamingDomain:
+    name: <span class="s">primary</span>          <span class="c"># flip to dr on switchover</span>
+    bootstrapServerId: <span class="s">PLAINTEXT</span>  <span class="c"># flip to SASL_SSL</span></pre>
+    <span class="pill">dr-switchover/gateway/13-gateway.yaml</span>`},
+
+  operator:{icon:"⚙️",eyebrow:"Builder",title:"Confluent for Kubernetes (CFK)",sub:"Turns your YAML into running pods.",
+    what:"A Kubernetes operator (installed via Helm on both clusters) that reads the Kafka, KRaft, C3 and Gateway CRs and creates the actual pods and config.",
+    why:"You just describe what you want; CFK builds and maintains it. When you patch the route, it applies the change for you.",
+    extra:`<pre>helm upgrade --install confluent-operator \\
+  confluentinc/confluent-for-kubernetes \\
+  --set kRaftEnabled=true -n confluent</pre><span class="pill">chart 0.1514.1</span>`},
+
+  certmanager:{icon:"📜",eyebrow:"Cert issuer",title:"cert-manager",sub:"Issues the Gateway's client-facing TLS cert.",
+    what:"A Kubernetes add-on (installed on Primary) that mints the <code>gateway-tls</code> certificate from a self-signed CA — with SANs <code>gw.demo.example.com</code> and <code>*.gw.demo.example.com</code>.",
+    why:"The Gateway needs a real server certificate for the client-facing hostname so the client's TLS handshake succeeds. cert-manager automates issuing and renewing it.",
+    extra:`<ul><li>ClusterIssuer (selfSigned) → root CA → gateway-ca-issuer → <code>gateway-tls</code></li><li>The root CA's public cert becomes the client's <code>gateway-truststore</code></li></ul><span class="pill">dr-switchover/gateway/10-gateway-client-certs.yaml</span>`},
+
+  secrets:{icon:"🔐",eyebrow:"Trust material",title:"Kubernetes Secrets",sub:"Where all the certs and configs live.",
+    what:"The certificates, truststores and client configs, mounted into the pods that need them.",
+    why:"TLS material and passwords can't be hard-coded. Secrets keep them safe and inject them into the Gateway and clients at runtime.",
+    extra:`<h3>The set</h3><ul><li><code>gateway-tls</code> — Gateway's own cert (cert-manager)</li><li><code>gateway-truststore</code> — lets clients trust the Gateway</li><li><code>dr-kafka-ca</code> — lets the Gateway trust DR Kafka</li><li><code>client-primary</code> / <code>client-dr</code> — client login/TLS configs</li></ul><span class="pill">namespace: confluent</span>`},
+
+  primary:{icon:"🟦",eyebrow:"Active cluster",title:"Primary Kafka Cluster",sub:"us-west-2 · normal home for all traffic.",
+    what:"A self-managed Confluent Platform cluster (Kafka ×3 + KRaft + Control Center) on EKS. The Gateway reaches it in-cluster over the PLAINTEXT internal listener on :9071.",
+    why:"It's the main cluster and handles all reads/writes during normal operation. Because the Gateway is co-located, this is the ideal setup for a Kafka-failure demo.",
+    extra:`<h3>Topics</h3><ul><li><code>test_topic</code> — writable; source of the cluster link</li></ul><p>Control Center UI is exposed on its own NLB (port 9021 via <code>controlcenter-bootstrap-lb</code>).</p><span class="pill">manifests/07-kafka.yaml</span>`},
+
+  dr:{icon:"🟪",eyebrow:"Standby cluster",title:"DR Kafka Cluster",sub:"us-east-1 · takes over on switchover.",
+    what:"A second self-managed Confluent Platform cluster in another region. It holds a live mirror of the data and becomes active after the route flips.",
+    why:"If Primary (or its whole region) goes down, the data is already here and you can switch to it fast — without clients changing their bootstrap.",
+    extra:`<h3>Topics</h3><ul><li><code>test_topic</code> — <b>read-only mirror</b> until promoted (Step 2)</li></ul><p>Reached cross-region over its external <b>SASL_SSL</b> NLB on :9092. The Gateway trusts it via <code>dr-kafka-ca</code> with <code>ignoreTrustStoreConfig</code>.</p><span class="pill">manifests/07-kafka-dr.yaml</span>`},
+
+  clusterlink:{icon:"⇄",eyebrow:"Replication",title:"Cluster Link (Primary → DR)",sub:"Copies data continuously.",
+    what:"A Confluent feature that streams records from Primary to DR in near real time. The link is destination-initiated on the DR cluster.",
+    why:"So DR is always up to date. Without it, a switchover would lose data.",
+    extra:`<h3>The mirror topic</h3><p><code>test_topic</code> on DR is a live copy and stays <b>read-only</b> — until failover 'promotes' it to writable (which also stops the copying).</p>
+    <pre><span class="c"># Step 2 promotes it:</span>
+kafka-mirrors --bootstrap-server localhost:9071 \\
+  --failover --link primary-to-dr-cluster-link --force</pre>
+    <span class="pill">link: primary-to-dr-cluster-link</span>`},
+
+  /* ------- concept-only cards ------- */
+  trustmodel:{icon:"🔁",eyebrow:"The big idea",title:"Who trusts whom",sub:"Two secure lines — the idea behind the certs.",
+    what:"The Gateway sits in the middle. It's a 'server' to your client, and a 'client' to the upstream Kafka. Each side is its own connection.",
+    why:"Each side needs proof of who it's talking to (or an explicit decision to skip that check).",
+    extra:`<h3>Line 1 · Client → Gateway (SSL)</h3><ul><li>Gateway shows <code>gateway-tls</code> (its ID card)</li><li>Client checks it with <code>gateway-truststore</code></li></ul>
+    <h3>Line 2 · Gateway → Kafka</h3><ul><li>To <b>Primary</b>: in-cluster <b>PLAINTEXT</b> :9071 — no TLS needed</li><li>To <b>DR</b>: <b>SASL_SSL</b> :9092, trusting <code>dr-kafka-ca</code></li></ul>
+    <p>Your login (SASL) is <b>passed straight through</b> to the upstream.</p>`},
+
+  certGateway:{icon:"🪪",eyebrow:"Cert bundle #1",title:"gateway-tls — the Gateway's ID card",
+    sub:"The certificate the Gateway shows to clients.",
+    what:"The Gateway's own certificate for <code>gw.demo.example.com</code> (plus a wildcard for <code>broker-N.…</code>), issued by cert-manager.",
+    why:"When a client connects, it needs proof it's really talking to the Gateway and not an imposter. This cert is that proof.",
+    extra:`<h3>SANs</h3><ul><li><code>gw.demo.example.com</code></li><li><code>*.gw.demo.example.com</code> (per-broker advertised names)</li></ul><span class="pill">secret: gateway-tls</span><span class="pill">10-gateway-client-certs.yaml</span>`},
+
+  certTruststore:{icon:"🤝",eyebrow:"Cert bundle #2",title:"gateway-truststore — so clients trust it",
+    sub:"The CA cert handed to clients.",
+    what:"A truststore (<code>ca.pem</code>) containing the Gateway's self-signed root CA, mounted into the client pod.",
+    why:"The Gateway's cert is self-signed, so clients won't trust it by default. This file tells the client 'this CA is OK' — so the handshake succeeds.",
+    extra:`<ul><li>Mounted at <code>/etc/kafka/tls</code> in kafka-tools</li><li>Both client configs point to it</li></ul><span class="pill">secret: gateway-truststore</span>`},
+
+  certDR:{icon:"☁️",eyebrow:"Cert bundle #3",title:"dr-kafka-ca — so the Gateway trusts DR",
+    sub:"Trust material for the cross-region DR upstream.",
+    what:"The DR cluster's CA public cert, referenced by the <code>dr</code> streaming domain. Paired with <code>ignoreTrustStoreConfig: true</code>.",
+    why:"When the Gateway dials DR it becomes the client and must verify DR. But DR's server cert only carries INTERNAL SANs — not the external advertised name the Gateway dials — so strict verification fails on a hostname mismatch.",
+    extra:`<h3>The fix</h3><p><code>ignoreTrustStoreConfig: true</code> = kroxylicious "insecure trust": skips cert-chain and hostname checks on the upstream SASL_SSL connection to DR. A Gateway-only change — no DR broker restart. Same posture the cluster link used.</p>
+    <pre><span class="k">tls</span>:
+  secretRef: <span class="s">dr-kafka-ca</span>
+  ignoreTrustStoreConfig: <span class="s">true</span></pre>
+    <span class="pill">13-gateway.yaml · dr domain</span>`},
+
+  clients:{icon:"📝",eyebrow:"Login configs",title:"client-primary & client-dr",
+    sub:"The .properties files clients use.",
+    what:"Small config files telling a client how to connect: which security protocol, truststore, and (for DR) SASL login.",
+    why:"The active Primary path is PLAINTEXT upstream, so the client only needs SSL to the Gateway. After the flip, DR needs SASL/PLAIN forwarded through — a separate config.",
+    extra:`<pre><span class="c"># client-primary (before failover)</span>
+<span class="k">security.protocol</span>=SSL
+<span class="k">ssl.truststore.location</span>=/etc/kafka/tls/...
+
+<span class="c"># client-dr (after failover)</span>
+<span class="k">security.protocol</span>=SASL_SSL
+<span class="k">sasl.jaas.config</span>=…username="<span class="s">admin</span>" password="<span class="s">admin-secret</span>";</pre>
+    <span class="pill">secrets: client-primary, client-dr</span>`},
+
+  failoverScript:{icon:"🔄",eyebrow:"DR procedure",title:"The switchover — demo.sh",sub:"Promote the data, then move the traffic.",
+    what:"The manual, four-step demo that makes DR the live cluster while the client's endpoint stays identical.",
+    why:"This is the whole point of the project: prove that traffic can move clusters with zero client changes.",
+    extra:`<h3>1 · Promote the data</h3><pre>./demo.sh 2   <span class="c"># kafka-mirrors --failover</span></pre>
+    <h3>2 · Move the traffic</h3><pre><span class="c"># JSON patch: primary → dr, PLAINTEXT → SASL_SSL</span>
+./demo.sh 3
+<span class="c"># recycles Gateway pods so they reconnect</span></pre>
+    <p>Same DNS name and port, so apps don't notice. Reset with <code>./demo.sh reset</code>.</p><span class="pill">the file 13-gateway.yaml is NOT edited — only the live object</span>`}
+};
+
+const CARDS = [
+  ["trustmodel","🔁","Who trusts whom","Two secure lines — the idea behind the certs."],
+  ["certGateway","🪪","gateway-tls","The Gateway's own ID card (cert-manager)."],
+  ["certTruststore","🤝","gateway-truststore","Lets in-cluster clients trust the Gateway."],
+  ["certDR","☁️","dr-kafka-ca","Lets the Gateway trust DR Kafka (cross-region)."],
+  ["clients","📝","client configs","client-primary (SSL) & client-dr (SASL_SSL)."],
+  ["secrets","🔐","K8s secrets","Where all certs & configs live."],
+  ["clusterlink","⇄","Cluster linking","Keeps DR in sync with Primary."],
+  ["failoverScript","🔄","The switchover","demo.sh: promote, flip route, prove."]
+];
+
+/* deployment steps */
+const DEPLOY = [
+  ["Prerequisites","Install aws, terraform, kubectl, helm and log in to AWS.","aws sts get-caller-identity","2 min"],
+  ["Create both EKS clusters","Terraform builds Primary (us-west-2) and DR (us-east-1) — in parallel.","./deploy.sh clusters","~15–20 min"],
+  ["Confluent Platform","CFK operator + Kafka ×3 (KRaft) + Control Center on both clusters; create test_topic.","./deploy.sh   # platform phase","~10 min"],
+  ["Cross-region Cluster Link","Primary → DR link; test_topic lands as a read-only mirror on DR.","link phase (CoreDNS + ClusterLink CR)","~3 min"],
+  ["CPC Gateway","cert-manager, gateway-tls, dr-kafka-ca, the Gateway CR + NLB (route starts on primary).","gateway phase","~4 min"],
+  ["Test client + DNS","kafka-tools pod, client configs; CoreDNS rewrite gw.demo.example.com → NLB.","client phase","~2 min"],
+  ["Verify","Produce & consume test_topic through the Gateway (served by Primary).","3 msgs in → 3 msgs out","~1 min"]
+];
+
+/* ---------- Modal ---------- */
+const modalBg=document.getElementById('modalBg');
+const modalContent=document.getElementById('modalContent');
+function openModal(key){
+  const d=DATA[key]; if(!d) return;
+  modalContent.innerHTML=`
+    <div class="eyebrow">${d.icon} ${d.eyebrow}</div>
+    <h2>${d.title}</h2>
+    <div class="sub">${d.sub}</div>
+    <div class="whatwhy">
+      <div class="ww what"><div class="h">What it is</div><p>${d.what}</p></div>
+      <div class="ww why"><div class="h">Why we need it</div><p>${d.why}</p></div>
+    </div>
+    ${d.extra||""}`;
+  modalBg.classList.add('show');
+  document.querySelectorAll('.node').forEach(n=>n.classList.remove('sel'));
+  const node=document.querySelector(`.node[data-key="${key}"]`);
+  if(node) node.classList.add('sel');
+}
+function closeModal(){modalBg.classList.remove('show');document.querySelectorAll('.node').forEach(n=>n.classList.remove('sel'));}
+document.getElementById('modalX').addEventListener('click',closeModal);
+modalBg.addEventListener('click',e=>{if(e.target===modalBg)closeModal();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+document.querySelectorAll('.node').forEach(n=>n.addEventListener('click',()=>openModal(n.dataset.key)));
+
+/* build cards */
+const grid=document.getElementById('cardGrid');
+CARDS.forEach(([key,ic,title,desc],i)=>{
+  const el=document.createElement('div');
+  el.className='card reveal d'+((i%6)+1);
+  el.innerHTML=`<div class="ic">${ic}</div><h3>${title}</h3><p>${desc}</p><div class="tag">open →</div>`;
+  el.addEventListener('click',()=>openModal(key));
+  grid.appendChild(el);
+});
+
+/* build deploy steps */
+const deploy=document.getElementById('deploy');
+DEPLOY.forEach(([h,p,cmd,time],i)=>{
+  const el=document.createElement('div');
+  el.className='dstep reveal';
+  el.dataset.i=i;
+  el.innerHTML=`<div class="num">${i+1}</div><div class="dbody"><h4>${h}</h4><p>${p}</p><span class="cmd">${cmd}</span><span class="time">⏱ ${time}</span></div>`;
+  deploy.appendChild(el);
+});
+const dsteps=[...document.querySelectorAll('.dstep')];
+const dfill=document.getElementById('dfill');
+
+/* ---------- Mode toggle ---------- */
+const btnNormal=document.getElementById('modeNormal'),btnFail=document.getElementById('modeFailover'),badge=document.getElementById('modeBadge');
+const routePrimary=document.getElementById('route_primary'),routeDr=document.getElementById('route_dr'),linkCl=document.getElementById('link_cl');
+const gwRouteLbl=document.getElementById('gwRouteLbl'),mirrorChip=document.getElementById('mirrorChip'),mirrorState=document.getElementById('mirrorState');
+function setMode(f){
+  btnNormal.classList.toggle('active',!f);btnFail.classList.toggle('active',f);
+  routePrimary.classList.toggle('route-on',!f);routePrimary.classList.toggle('route-dim',f);
+  routeDr.classList.toggle('route-on',f);routeDr.classList.toggle('route-dim',!f);
+  document.querySelectorAll('.pkt-primary').forEach(p=>p.style.display=f?'none':'');
+  document.querySelectorAll('.pkt-dr').forEach(p=>p.style.display=f?'':'none');
+  document.querySelectorAll('.pkt-link').forEach(p=>p.style.display=f?'none':'');
+  linkCl.style.opacity=f?'.2':'1';
+  gwRouteLbl.textContent=f?'route → dr (SASL_SSL)':'route → primary';
+  if(f){badge.className='badge fail';badge.textContent='● Gateway → DR (us-east-1)';mirrorChip.setAttribute('fill','#86efac');mirrorState.textContent='promoted · writable';}
+  else{badge.className='badge live';badge.textContent='● Gateway → PRIMARY (us-west-2)';mirrorChip.setAttribute('fill','#fbbf24');mirrorState.textContent='read-only mirror';}
+}
+btnNormal.addEventListener('click',()=>setMode(false));
+btnFail.addEventListener('click',()=>setMode(true));
+setMode(false);
+
+/* ---------- Play / pause traffic ---------- */
+const playBtn=document.getElementById('playBtn');let running=true;const svg=document.getElementById('svg');
+playBtn.addEventListener('click',()=>{running=!running;if(running){svg.unpauseAnimations();playBtn.textContent='⏸ Pause traffic';}else{svg.pauseAnimations();playBtn.textContent='▶ Play traffic';}});
+
+/* ---------- Reveal on scroll ---------- */
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}})},{threshold:.15});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+/* deploy fill grows as steps come into view */
+const dio=new IntersectionObserver(es=>{
+  es.forEach(e=>{if(e.isIntersecting){const i=+e.target.dataset.i;dfill.style.height=(((i+1)/dsteps.length)*100)+'%';}})
+},{threshold:.6});
+dsteps.forEach(s=>dio.observe(s));
+
+/* ---------- Play deployment walkthrough ---------- */
+document.getElementById('playDeploy').addEventListener('click',()=>{
+  document.getElementById('deploy').scrollIntoView({behavior:'smooth',block:'start'});
+  let i=0;
+  function tick(){
+    dsteps.forEach(s=>s.classList.remove('on'));
+    if(i<dsteps.length){
+      dsteps[i].classList.add('on');
+      dfill.style.height=(((i+1)/dsteps.length)*100)+'%';
+      i++;setTimeout(tick,1100);
+    }
+  }
+  tick();
+});
+
+/* ---------- How one message travels ---------- */
+const J_STEPS=[
+  {stop:'js_app', pos:[38,133], fx:[],
+   ct:'kafka-tools', title:'A message is created',
+   desc:'The producer builds one record and addresses it to gw.demo.example.com:9092 — the only Kafka address it ever knows.',
+   chips:['topic: test_topic','one stable endpoint','client-primary (SSL)']},
+  {stop:'js_dns', pos:[198,133], fx:['fx_ip'],
+   ct:'CoreDNS', title:'The name becomes the NLB hostname',
+   desc:'In-cluster CoreDNS has a rewrite rule: gw.demo.example.com resolves to the Gateway NLB hostname. No Route 53, no real domain.',
+   chips:['gw.demo.example.com','→ …elb.us-west-2','coredns rewrite']},
+  {stop:'js_lb', pos:[368,133], fx:[],
+   ct:'Gateway NLB', title:'TCP reaches the entry point',
+   desc:'The record travels to the internet-facing AWS NLB on port 9092 and is forwarded to one of the three Gateway pods.',
+   chips:['port 9092','AWS NLB','→ Gateway pod']},
+  {stop:'js_gateway', pos:[553,133], fx:['fx_lock'],
+   ct:'Gateway — hop 1', title:'TLS handshake (client → Gateway)',
+   desc:'The Gateway presents its gateway-tls certificate. The client checks it against the gateway-truststore, then the connection is encrypted.',
+   chips:['gateway-tls','gateway-truststore','🔒 SSL']},
+  {stop:'js_gateway', pos:[553,133], fx:['fx_lock','fx_route'],
+   ct:'Gateway — routing', title:'Auth passes through, route is chosen',
+   desc:'The Gateway does not check credentials itself — auth is passthrough. It reads its route and decides this traffic goes to the primary streaming domain.',
+   chips:['auth: passthrough','route: demo-route','target: primary']},
+  {stop:'js_primary', pos:[778,102], fx:['fx_lock','fx_route'],
+   ct:'Gateway — hop 2', title:'In-cluster to Primary Kafka',
+   desc:'Now the Gateway is the client. Because Primary is co-located, it connects over the PLAINTEXT internal listener at :9071 and forwards the record — no second TLS needed.',
+   chips:['PLAINTEXT :9071','in-cluster','Gateway = client']},
+  {stop:'js_primary', pos:[778,102], fx:['fx_offset'],
+   ct:'Primary broker', title:'The record is stored',
+   desc:'The Primary broker appends the record to test_topic and assigns it a permanent offset — here, offset 57.',
+   chips:['test_topic','partition 0','✓ offset 57']},
+  {stop:'js_dr', pos:[778,244], fx:['fx_offset','fx_drcopy'],
+   ct:'Cluster Link', title:'A copy lands in DR',
+   desc:'Cluster Linking streams the same record cross-region to the DR cluster within about a second, where it sits in a read-only mirror — ready if you ever switch over.',
+   chips:['cluster link','DR = read-only','✓ copied ~1s']},
+  {stop:'js_app', pos:[38,133], fx:['fx_check'],
+   ct:'Back to kafka-tools', title:'Acknowledged — delivered',
+   desc:'The broker’s ack travels back through the Gateway to the client. The record is safely stored on Primary — and already mirrored to DR.',
+   chips:['ack returned','✓ delivered','same address throughout']}
+];
+const env=document.getElementById('env');
+const jBar=document.getElementById('jBar');
+const jCount=document.getElementById('jCount');
+const jCt=document.getElementById('jCt'), jTitle=document.getElementById('jTitle'), jDesc=document.getElementById('jDesc'), jChips=document.getElementById('jChips');
+const jPlayBtn=document.getElementById('jPlay');
+let jIdx=0, jTimer=null;
+const allFx=['fx_ip','fx_lock','fx_route','fx_offset','fx_drcopy','fx_check'];
+function jRender(i){
+  const s=J_STEPS[i];
+  env.style.transform=`translate(${s.pos[0]}px,${s.pos[1]}px)`;
+  allFx.forEach(id=>document.getElementById(id).classList.toggle('on', s.fx.includes(id)));
+  document.querySelectorAll('#jsvg .jstop').forEach(g=>g.classList.remove('active'));
+  document.getElementById(s.stop).classList.add('active');
+  jCt.textContent=s.ct; jTitle.textContent=s.title; jDesc.textContent=s.desc;
+  jChips.innerHTML=s.chips.map(c=>`<span class="chip">${c}</span>`).join('');
+  jCount.textContent=`${i+1} / ${J_STEPS.length}`;
+  jBar.style.width=(((i+1)/J_STEPS.length)*100)+'%';
+}
+function jStop(){if(jTimer){clearInterval(jTimer);jTimer=null;}jPlayBtn.textContent='▶ Play';}
+function jPlay(){
+  if(jTimer){jStop();return;}
+  if(jIdx>=J_STEPS.length-1)jIdx=0;
+  jRender(jIdx);
+  jPlayBtn.textContent='⏸ Pause';
+  jTimer=setInterval(()=>{
+    if(jIdx>=J_STEPS.length-1){jStop();return;}
+    jIdx++;jRender(jIdx);
+  },2400);
+}
+jPlayBtn.addEventListener('click',jPlay);
+document.getElementById('jNext').addEventListener('click',()=>{jStop();jIdx=Math.min(jIdx+1,J_STEPS.length-1);jRender(jIdx);});
+document.getElementById('jPrev').addEventListener('click',()=>{jStop();jIdx=Math.max(jIdx-1,0);jRender(jIdx);});
+document.getElementById('jReplay').addEventListener('click',()=>{jStop();jIdx=0;jRender(jIdx);});
+jRender(0);
+</script>
+</body>
+</html>

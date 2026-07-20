@@ -1,0 +1,51 @@
+# Apply on: PRIMARY cluster (us-west-2) — client-facing TLS for the Gateway route.
+# Self-signed CA + wildcard cert for gw.demo.example.com. Clients import the CA.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: gateway-selfsigned-root
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: gateway-root-ca
+  namespace: confluent
+spec:
+  isCA: true
+  commonName: gateway-demo-root
+  secretName: gateway-root-ca
+  privateKey:
+    algorithm: RSA
+    size: 4096
+  issuerRef:
+    name: gateway-selfsigned-root
+    kind: ClusterIssuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: gateway-ca-issuer
+  namespace: confluent
+spec:
+  ca:
+    secretName: gateway-root-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: gateway-tls
+  namespace: confluent
+spec:
+  secretName: gateway-tls
+  commonName: gw.demo.example.com
+  dnsNames:
+    - gw.demo.example.com
+    - '*.gw.demo.example.com'
+  issuerRef:
+    name: gateway-ca-issuer
+    kind: Issuer
+  privateKey:
+    algorithm: RSA
+    size: 2048

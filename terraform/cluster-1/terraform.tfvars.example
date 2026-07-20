@@ -1,0 +1,11 @@
+aws_region             = "us-west-2"
+cluster_name           = "cp-primary"
+environment            = "production"
+kubernetes_version     = "1.31"
+vpc_cidr               = "10.0.0.0/16"
+private_subnets        = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+public_subnets         = ["10.0.101.0/24", "10.0.102.0/24", "10.0.103.0/24"]
+instance_types         = ["m5.2xlarge"]
+node_group_min_size    = 3
+node_group_max_size    = 6
+node_group_desired_size = 3

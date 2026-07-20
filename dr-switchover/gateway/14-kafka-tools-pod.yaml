@@ -1,0 +1,47 @@
+# Apply on: PRIMARY cluster (us-west-2), namespace confluent.
+# In-cluster Kafka client used to exercise the CPC Gateway end-to-end.
+# Resolves gw.demo.example.com / broker-N.gw.demo.example.com via primary CoreDNS rewrites
+# (-> gateway NLB), trusts the gateway cert via the mounted PEM truststore.
+#   client-primary : ACTIVE path (TLS to gateway, upstream Primary PLAINTEXT via passthrough)
+#   client-dr      : pre-staged failover path (SASL_SSL to gateway, passthrough SASL -> DR)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kafka-tools
+  namespace: confluent
+  labels:
+    app: kafka-tools
+spec:
+  restartPolicy: Never
+  securityContext:
+    # Ensures the container user can read files from the Secret volume
+    fsGroup: 1000
+  containers:
+    - name: tools
+      image: confluentinc/cp-kafka:8.1.0
+      command: ["bash", "-lc"]
+      args:
+        - sleep infinity
+      volumeMounts:
+        - name: gateway-truststore
+          mountPath: /etc/kafka/tls
+          readOnly: true
+        - name: client-primary
+          mountPath: /etc/kafka/client-primary
+          readOnly: true
+        - name: client-dr
+          mountPath: /etc/kafka/client-dr
+          readOnly: true
+  volumes:
+    - name: gateway-truststore
+      secret:
+        secretName: gateway-truststore
+        defaultMode: 0400
+    - name: client-primary
+      secret:
+        secretName: client-primary
+        defaultMode: 0400
+    - name: client-dr
+      secret:
+        secretName: client-dr
+        defaultMode: 0400

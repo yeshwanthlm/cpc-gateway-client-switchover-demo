@@ -1,0 +1,76 @@
+# Apply on: DR cluster (us-east-1) = DESTINATION. Source = Primary (us-west-2).
+# Destination-initiated link; mirror topics land on DR (read-only) until promoted on failover.
+#
+# No RBAC/MDS in this demo, so the KafkaRestClass points at the local DR Kafka admin REST
+# with no auth (no mds-client bearer). primary-kafka-sasl + primary-kafka-ca-pem are created
+# out-of-band from the shared demo CA (see 01-primary-kafka-ca.yaml).
+---
+apiVersion: platform.confluent.io/v1beta1
+kind: KafkaRestClass
+metadata:
+  name: kafka-rest
+  namespace: confluent
+spec:
+  kafkaClusterRef:
+    name: kafka
+    namespace: confluent
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: primary-kafka-sasl
+  namespace: confluent
+type: Opaque
+stringData:
+  plain.txt: |
+    username=admin
+    password=admin-secret
+---
+apiVersion: platform.confluent.io/v1beta1
+kind: ClusterLink
+metadata:
+  name: primary-to-dr-cluster-link
+  namespace: confluent
+spec:
+  name: primary-to-dr-cluster-link
+
+  # Destination = this DR cluster
+  destinationKafkaCluster:
+    kafkaRestClassRef:
+      name: kafka-rest
+      namespace: confluent
+
+  # Source = Primary cluster (us-west-2), reached over its external SASL_SSL NLB.
+  # Uses Primary's advertised bootstrap name; DR CoreDNS rewrites it to Primary's NLB
+  # (see 03-coredns-custom-dr.yaml).
+  sourceKafkaCluster:
+    bootstrapEndpoint: kafka.pkafka.confluent.demo:9092
+    # Primary Kafka clusterID (kubectl --context primary get kafka kafka -n confluent -o jsonpath='{.status.clusterID}')
+    clusterID: MDVkYWRhYzQtY2QyYy00ZQ
+    authentication:
+      type: plain
+      jaasConfig:
+        secretRef: primary-kafka-sasl
+    tls:
+      enabled: true
+      secretRef: primary-kafka-ca-pem
+
+  mirrorTopicOptions:
+    autoCreateTopics:
+      enabled: true
+      topicFilters:
+        - name: "*"
+          patternType: LITERAL
+          filterType: INCLUDE
+        - name: "__"
+          patternType: PREFIXED
+          filterType: EXCLUDE
+        - name: "_confluent"
+          patternType: PREFIXED
+          filterType: EXCLUDE
+
+  configs:
+    consumer.offset.sync.enable: "true"
+    acl.sync.enable: "false"
+    # Self-signed LB certs don't carry the NLB hostname; skip hostname verification.
+    ssl.endpoint.identification.algorithm: ""

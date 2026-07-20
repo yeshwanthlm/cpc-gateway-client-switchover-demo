@@ -1,0 +1,30 @@
+# Apply on: DR cluster (us-east-1). Lets DR (destination) trust Primary (source) Kafka TLS.
+# This demo uses ONE shared self-signed CA on both clusters (manifests/01-kafka-ca-pair.yaml),
+# so this trust cert is simply that shared CA's public cert.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: primary-kafka-ca-pem
+  namespace: confluent
+type: Opaque
+stringData:
+  cacerts.pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIDBDCCAewCCQCvhfANvHdSPTANBgkqhkiG9w0BAQsFADBEMR0wGwYDVQQDDBRD
+    b25mbHVlbnQtRFItRGVtby1DQTEWMBQGA1UECgwNQ29uZmx1ZW50RGVtbzELMAkG
+    A1UEBhMCVVMwHhcNMjYwNzIwMDgzMTUyWhcNMzYwNzE3MDgzMTUyWjBEMR0wGwYD
+    VQQDDBRDb25mbHVlbnQtRFItRGVtby1DQTEWMBQGA1UECgwNQ29uZmx1ZW50RGVt
+    bzELMAkGA1UEBhMCVVMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDE
+    f4kHNClqs/vhoJIkXXmc32cQitnKd5/XUfRGNIoNXE8M9tlSqIoue7b3opriS6sJ
+    mUcDjwVJejGpcQTDG5N1C99vDXxRmTDAfY2rgZ6AjkqCE82HdQacLIsCkgwfdXhv
+    IubIX19z2dSDCXtjLDJTllA9dfe7oPgq3/Vyuj3kzLyhMtNpzAbwJrGMqUp7+Qtr
+    F0Z064I2WEYwu7WXo2ewtm+NW8k4948ZSfkmcCdYfPvvmAHZ2cc85zLki6Eobvt8
+    YyBaDjxUucPXDP3a3x/Xj+4Olu+TSD9YxdAukcmPgYJxJDe6AGGuiI1tvCPxCMoI
+    KnjRrBVFA1NQv3mgB8VFAgMBAAEwDQYJKoZIhvcNAQELBQADggEBAARG3WHz51gw
+    JC+4cHU+yB+fNt9iGKCpBYh9782qluKFmBbK/aGrB6GkvDTYzTBghG1lEryvy258
+    6f9qWcL/G7B8Vdw8PONdGAntH8tqENy+5cWCeJ9irC/EK2JSvL4Jy3KektFFV//C
+    Z06ORQUAzjIoDB7Ixg2dxD/fgJR/yV8vpk/GHNk/T9l5UyvPR/NCLZyKSeF8qL1K
+    mW9uA5RNJYlj44WqmUAGlL2wpjcPN9RT8Ux5mdKGGkV7wQRS2YYML07D7ocfHV9j
+    3xiLJoWp2vZfNpwCFh4KaTVY/mg/SRILJO06QjUnhTnSv11uAabZtY/kHhXEGT8M
+    DxvahFDE6gc=
+    -----END CERTIFICATE-----
